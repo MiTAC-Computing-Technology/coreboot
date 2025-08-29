@@ -78,8 +78,8 @@ CFLAGS += $(INCLUDES) -Os -pipe -nostdinc -ggdb3
 CFLAGS += -nostdlib -fno-builtin -ffreestanding -fomit-frame-pointer
 CFLAGS += -ffunction-sections -fdata-sections
 CFLAGS += -Wall -Wundef -Wstrict-prototypes -Wmissing-prototypes -Wvla
-CFLAGS += -Wwrite-strings -Wredundant-decls -Wno-trigraphs -Wimplicit-fallthrough
-CFLAGS += -Wstrict-aliasing -Wshadow -Werror
+CFLAGS += -Wwrite-strings -Wredundant-decls -Wimplicit-fallthrough
+CFLAGS += -Wstrict-aliasing -Wshadow -Wno-address-of-packed-member -Werror
 
 ifeq ($(CONFIG_LP_LTO),y)
 CFLAGS += -flto
@@ -110,6 +110,14 @@ includes-handler= \
 $(obj)/libpayload.a: $(foreach class,$(libraries),$$($(class)-objs))
 	printf "    AR         $(subst $(CURDIR)/,,$(@))\n"
 	printf "create $@\n$(foreach objc,$(filter-out %.a,$^),addmod $(objc)\n)$(foreach lib,$(filter %.a,$^),addlib $(lib)\n)save\nend\n" | $(AR) -M
+	for func in $$($(NM) $@ | awk '/ (w|W) / { print $$NF }'); do \
+		if $(NM) --no-weak --defined-only $@ | grep -Eq " $$func$$"; then \
+			printf "\nERROR: Function '$$func' appears as both weak and strong symbol in libpayload.\n"; \
+			printf "       Weak symbol overrides don't work reliably from within the same library.\n\n"; \
+			rm $@; \
+			exit 1; \
+		fi \
+	done
 
 $(obj)/%.a: $$(%-objs)
 	printf "    AR         $(subst $(CURDIR)/,,$(@))\n"

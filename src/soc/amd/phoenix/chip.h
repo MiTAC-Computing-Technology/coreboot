@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-/* TODO: Update for Phoenix */
-
 #ifndef PHOENIX_CHIP_H
 #define PHOENIX_CHIP_H
 
@@ -107,7 +105,7 @@ struct soc_amd_phoenix_config {
 		DXIO_PSPP_POWERSAVE,
 	} pspp_policy;
 
-	uint8_t usb_phy_custom;
+	bool usb_phy_custom;
 	struct usb_phy_config usb_phy;
 
 #if !CONFIG(PLATFORM_USES_FSP2_0)

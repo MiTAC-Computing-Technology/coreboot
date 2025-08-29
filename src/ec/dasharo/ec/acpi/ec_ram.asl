@@ -42,14 +42,13 @@ Field (ERAM, ByteAcc, Lock, Preserve)
 	DUT2, 8,	// Fan 2 duty
 	RPM1, 16,	// Fan 1 RPM
 	RPM2, 16,	// Fan 2 RPM
+	Offset (0xD4),
+	GPUD, 8,	// GPU D-notify level
+	APWR, 32,	// AC adapter power
 	Offset (0xD9),
 	AIRP, 8,	// Airplane mode LED
 	WINF, 8,	// Enable ACPI brightness controls
-	Offset (0xF8),
-	FCMD, 8,
-	FDAT, 8,
-	FBUF, 8,
-	FBF1, 8,
-	FBF2, 8,
-	FBF3, 8,
+	Offset (0xE0),
+	S0XH, 1,	// S0ix hook
+	DSPH, 1,	// Display hook
 }

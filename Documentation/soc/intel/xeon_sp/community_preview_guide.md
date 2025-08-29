@@ -4,10 +4,10 @@ Xeon Scalable Processor coreboot Community Preview Guide
 ## Background
 
 Xeon 6 basic boot supports are initially upstreamed at
-https://review.coreboot.org/q/topic:%22Xeon6-Basic-Boot%22.
+<https://review.coreboot.org/q/topic:%22Xeon6-Basic-Boot%22>.
 
 Full feature supports are previewed at
-https://review.coreboot.org/admin/repos/intel-dev-pub,general
+<https://review.coreboot.org/admin/repos/intel-dev-pub,general>
 
 The supported platform status are as below,
 
@@ -18,6 +18,90 @@ The supported platform status are as below,
 2. Avenue City CRB (Granite Rapids-AP)
 
 - Buildable and bootable with real FSP headers/binaries
+
+## Targeted features list
+
+1. ACPI
+
+- RSDP/RSDT/XSDT/FADT/FACS/DSDT/SSDT
+
+- MCFG/MADT/SRAT/SLIT/HMAT/DMAR/CEDT
+
+- HEPT/SPMI/TPM2
+
+- HEST/EINJ/ERST/BERT
+
+2. SMBIOS
+
+- Type 0 - BIOS information
+
+- Type 1 - system information
+
+- Type 2 - base board information
+
+- Type 3 - chassis information
+
+- Type 4 - processor information
+
+- Type 17 - memory device
+
+3. Hardware related
+
+- Basic PCIe support
+
+  * IIO bifurcation
+
+  * PCIe hot plug
+
+  * VT-d
+
+- Customizable PCIe host bridge bus/MMIO resource window size for smart NIC support
+
+  * To handle the case where a large amount of PFs/VFs will be presented under specific PCIe host bridge
+
+- On-Chip accelerator (QAT, IAA, DSA, DLB)
+
+- CXL 2.0 Type-3 memory
+
+- NUMA and sub-NUMA clustering
+
+- GPIO (with physical pins)
+
+- Virtual GPIO
+
+  * eSPI based, use BMC or CPLD to expand GPIO pin counts on PCH-less SoC
+
+- BMC support
+
+  * IPMI KCS
+
+- Power Sequence
+
+  * ACPI S0/S5
+
+  * Fast cold/warm reset
+
+- CPU OSPM
+
+  * OS native (based on intel p_state/intel_idle OS driver)
+
+- RAS
+
+  * Based on FSP2.4 FSP-SMM
+
+  * APEI support
+
+  * Memory CE/UCE (firmware first mode, e.g. MCA/eMCA)
+
+  * IIO CE/UCE (firmware first mode, e.g. DPC/eDPC)
+
+4. Firmware related
+
+- Boot to various payloads (Linux payload/TianoCore/UniversalPayload)
+
+- Enlarged CBFS (>16MB) for one or multiple cloud payloads
+
+- VPD
 
 ## Build steps
 
@@ -56,6 +140,7 @@ https://review.coreboot.org/admin/repos/intel-dev-pub,branches
 # https://cdrdv2-public.intel.com/736809/736809_FSP_EAS_v2.4_Errata_A.pdf
 
 CONFIG_IFD_BIN_PATH=<path of intel flash descriptor blob>
+CONFIG_PBP_BIN_PATH=<path of platform boot policy blob>
 CONFIG_CPU_UCODE_BINARIES=<path of ucode>
 CONFIG_FSP_T_FILE=<path of FSP-T binary>
 CONFIG_FSP_M_FILE=<path of FSP-M binary>

@@ -72,10 +72,36 @@ chip soc/intel/alderlake
 		[PchSerialIoIndexGSPI1] = PchSerialIoPci,
 	}"
 
+	# Acoustic settings
+	register "acoustic_noise_mitigation" = "1"
+	register "slow_slew_rate[VR_DOMAIN_IA]" = "SLEW_FAST_8"
+	register "slow_slew_rate[VR_DOMAIN_GT]" = "SLEW_FAST_8"
+	register "fast_pkg_c_ramp_disable[VR_DOMAIN_IA]" = "1"
+	register "fast_pkg_c_ramp_disable[VR_DOMAIN_GT]" = "1"
+
+	# VR Settings
+	register "domain_vr_config[VR_DOMAIN_IA]" = "{
+		.vr_config_enable = 1,
+		.icc_max = 248,
+		.tdc_timewindow = 28000,
+		.tdc_currentlimit = 176,
+		.ac_loadline = 280,
+		.dc_loadline = 280,
+	}"
+
+	register "domain_vr_config[VR_DOMAIN_GT]" = "{
+		.vr_config_enable = 1,
+		.icc_max = 160,
+		.tdc_timewindow = 28000,
+		.tdc_currentlimit = 176,
+		.ac_loadline = 320,
+		.dc_loadline = 320,
+	}"
+
 	register "power_limits_config[RPL_P_282_242_142_15W_CORE]" = "{
 		.tdp_pl1_override = 15,
 		.tdp_pl2_override = 25,
-		.tdp_pl4 = 114,
+		.tdp_pl4 = 87,
 	}"
 
 	device domain 0 on
@@ -180,7 +206,7 @@ chip soc/intel/alderlake
 				}"
 
 				## Fan options
-				register "options.fan.fine_grained_control" = "1"
+				register "options.fan.fine_grained_control" = "true"
 				register "options.fan.step_size" = "2"
 
 				device generic 0 alias dptf_policy on end
@@ -218,11 +244,14 @@ chip soc/intel/alderlake
 				register "compat_string" = ""google,cros-ec-spi""
 				register "irq" = "ACPI_IRQ_WAKE_LEVEL_LOW(GPP_E18_IRQ)"
 				register "wake" = "GPE0_DW2_18"
-				register "has_power_resource" = "1"
+				register "has_power_resource" = "true"
 				register "reset_gpio" = "ACPI_GPIO_OUTPUT_ACTIVE_LOW(GPP_E21)"
 				register "enable_gpio" = "ACPI_GPIO_OUTPUT_ACTIVE_HIGH(GPP_E20)"
 				register "enable_delay_ms" = "3"
-				device spi 0 on end
+				device spi 0 on
+					probe FP FP_PRESENT
+					probe unprovisioned
+				end
 			end # FPMCU
 		end
 		device ref pmc hidden
@@ -350,6 +379,7 @@ chip soc/intel/alderlake
 				device generic 0 on end
 			end
 			probe WIFI_BT WIFI_PCIE_WIFI7
+			probe unprovisioned
 		end
 		device ref pcie_rp6 on
 			# Enable SD Card PCIE6 rp6 using clk 3
@@ -375,6 +405,7 @@ chip soc/intel/alderlake
 				device generic 0 on end
 			end
 			probe WIFI_BT WIFI_CNVI_WIFI6E
+			probe unprovisioned
 		end
 		device ref ish on
 			chip drivers/intel/ish
@@ -413,7 +444,7 @@ chip soc/intel/alderlake
 				register "hid" = ""GXTS7986""
 				register "uid" = "0x3"
 				register "irq" = "ACPI_IRQ_WAKE_EDGE_LOW(GPP_F18_IRQ)"
-				register "speed" = "10 * MHz"
+				register "speed" = "9 * MHz"
 				register "reset_gpio" = "ACPI_GPIO_OUTPUT_ACTIVE_LOW(GPP_F17)"
 				register "enable_gpio" = "ACPI_GPIO_OUTPUT_ACTIVE_HIGH(GPP_F7)"
 				register "property_count" = "1"

@@ -5,6 +5,7 @@
 #include <console/console.h>
 #include <device/device.h>
 #include <device/pci_def.h>
+#include <device/pci_ids.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -231,7 +232,7 @@ const char *dev_path(const struct device *dev)
 			snprintf(buffer, sizeof(buffer), "MDIO: %02x", dev->path.mdio.addr);
 			break;
 		case DEVICE_PATH_GICC_V3:
-			snprintf(buffer, sizeof(buffer), "GICV3: %02x", dev->path.gicc_v3.mpidr);
+			snprintf(buffer, sizeof(buffer), "GICV3: %02llx", dev->path.gicc_v3.mpidr);
 			break;
 		default:
 			printk(BIOS_ERR, "Unknown device path type: %d\n",
@@ -292,7 +293,7 @@ bool is_dev_on_domain0(const struct device *dev)
 /**
  * Allocate 64 more resources to the free list.
  *
- * @return TODO.
+ * @return Return 0 for allocation failure, Return 1 for allocation success.
  */
 static int allocate_more_resources(void)
 {
@@ -316,10 +317,9 @@ static int allocate_more_resources(void)
 /**
  * Remove resource res from the device's list and add it to the free list.
  *
- * @param dev TODO
- * @param res TODO
- * @param prev TODO
- * @return TODO.
+ * @param dev The device which contains a resource to be freed(detached).
+ * @param res The resource to be freed(detached) which is part of 'dev'.
+ * @param prev The resource for 'dev' to be linked to next resource after 'res' is removed.
  */
 static void free_resource(struct device *dev, struct resource *res,
 			  struct resource *prev)
@@ -382,7 +382,7 @@ struct resource *probe_resource(const struct device *dev, unsigned int index)
  *
  * @param dev The device to find the resource on.
  * @param index The index of the resource on the device.
- * @return TODO.
+ * @return The resource. if it exists, then return existing one, else return new one.
  */
 struct resource *new_resource(struct device *dev, unsigned int index)
 {
@@ -430,7 +430,7 @@ struct resource *new_resource(struct device *dev, unsigned int index)
  *
  * @param dev The device to find the resource on.
  * @param index The index of the resource on the device.
- * return TODO.
+ * @return The resource found in 'dev' for 'index'.
  */
 struct resource *find_resource(const struct device *dev, unsigned int index)
 {
@@ -519,7 +519,7 @@ resource_t resource_max(const struct resource *resource)
  * Return the resource type of a resource.
  *
  * @param resource The resource type to decode.
- * @return TODO.
+ * @return The string representation of type.
  */
 const char *resource_type(const struct resource *resource)
 {
@@ -541,12 +541,12 @@ const char *resource_type(const struct resource *resource)
  *
  * @param dev The device the stored resource lives on.
  * @param resource The resource that was just stored.
- * @param comment TODO
+ * @param comment The comment just for additional information.
  */
 void report_resource_stored(struct device *dev, const struct resource *resource,
 			    const char *comment)
 {
-	char buf[10];
+	char buf[16];
 	unsigned long long base, end;
 
 	if (!(resource->flags & IORESOURCE_STORED))
@@ -654,7 +654,7 @@ void disable_children(struct bus *bus)
  * Returns true if the device is an enabled bridge that has at least
  * one enabled device on its secondary bus that is not of type NONE.
  */
-bool dev_is_active_bridge(struct device *dev)
+bool dev_is_active_bridge(const struct device *dev)
 {
 	struct device *child;
 
@@ -968,4 +968,11 @@ bool is_pci_dev_on_bus(const struct device *pci, unsigned int bus)
 bool is_pci_bridge(const struct device *pci)
 {
 	return is_pci(pci) && ((pci->hdr_type & 0x7f) == PCI_HEADER_TYPE_BRIDGE);
+}
+
+bool is_pci_ioapic(const struct device *pci)
+{
+	return is_pci(pci) && ((pci->class >> 16) == PCI_BASE_CLASS_SYSTEM) &&
+		((pci->class >> 8) == PCI_CLASS_SYSTEM_PIC) &&
+		((pci->class & 0xff) >= 0x10);
 }

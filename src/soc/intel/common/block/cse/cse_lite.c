@@ -60,35 +60,6 @@ void cse_log_ro_write_protection_info(bool mfg_mode)
 		printk(BIOS_ERR, "ME: Write protection for CSE RO is not enabled\n");
 }
 
-enum cb_err cse_get_boot_performance_data(struct cse_boot_perf_rsp *boot_perf_rsp)
-{
-	struct cse_boot_perf_req {
-		struct mkhi_hdr hdr;
-		uint32_t reserved;
-	} __packed;
-
-	struct cse_boot_perf_req req = {
-		.hdr.group_id = MKHI_GROUP_ID_BUP_COMMON,
-		.hdr.command = MKHI_BUP_COMMON_GET_BOOT_PERF_DATA,
-		.reserved = 0,
-	};
-
-	size_t resp_size = sizeof(struct cse_boot_perf_rsp);
-
-	if (heci_send_receive(&req, sizeof(req), boot_perf_rsp, &resp_size,
-									HECI_MKHI_ADDR)) {
-		printk(BIOS_ERR, "cse_lite: Could not get boot performance data\n");
-		return CB_ERR;
-	}
-
-	if (boot_perf_rsp->hdr.result) {
-		printk(BIOS_ERR, "cse_lite: Get boot performance data resp failed: %d\n",
-				boot_perf_rsp->hdr.result);
-		return CB_ERR;
-	}
-
-	return CB_SUCCESS;
-}
 
 static const struct cse_bp_info *cse_get_bp_info_from_rsp(void)
 {
@@ -201,6 +172,9 @@ static void cse_store_rw_fw_version(void)
 	memcpy(&(cse_info_in_cbmem->cse_fwp_version.cur_cse_fw_version),
 		 &(cse_bp->fw_ver), sizeof(struct fw_version));
 
+	/* Update CBMEM cse sync status flag with CMOS stored information */
+	cse_info_in_cbmem->cse_sync_status = cse_info_in_cmos.cse_sync_status;
+
 	/* Update the CRC */
 	store_cse_info_crc(cse_info_in_cbmem);
 
@@ -296,6 +270,7 @@ static void cse_print_boot_partition_info(void)
  *	- When CSE boots from RW partition (COM: Normal and CWS: Normal)
  *	- When CSE boots from RO partition (COM: Soft Temp Disable and CWS: Normal)
  *	- After HMRFPO_ENABLE command is issued to CSE (COM: SECOVER_MEI_MSG and CWS: Normal)
+ *	- When CSE boots from RW partition (COM: Soft Temp Disable and CWS: M3 w/o UMA)
  * The prerequisite check should be handled in cse_get_bp_info() and
  * cse_set_next_boot_partition() since the CSE's current operation mode is changed between these
  * cmd handler calls.
@@ -309,6 +284,8 @@ static bool cse_is_bp_cmd_info_possible(void)
 			return true;
 		if (cse_is_hfs1_com_soft_temp_disable())
 			return true;
+	} else if (cse_is_hfs1_cws_m3_no_uma() && cse_is_hfs1_com_soft_temp_disable()) {
+		return true;
 	}
 	return false;
 }
@@ -769,17 +746,83 @@ static enum cb_err get_cse_ver_from_cbfs(struct fw_version *cbfs_rw_version)
 	return CB_SUCCESS;
 }
 
+static void cmos_update_cse_sync_performed(void)
+{
+	if (!CONFIG(VBOOT) || !vboot_is_gbb_flag_set(VB2_GBB_FLAG_FORCE_CSE_SYNC))
+		return;
+
+	struct cse_specific_info cse_info_in_cmos;
+	cmos_read_fw_partition_info(&cse_info_in_cmos);
+
+	/* Update CSE sync as performed */
+	cse_info_in_cmos.cse_sync_status |= CSE_ENFORCED_SYNC_PERFORMED;
+
+	/* Update the CRC */
+	store_cse_info_crc(&cse_info_in_cmos);
+
+	/* Update CSE specific info at CMOS */
+	cmos_write_fw_partition_info(&cse_info_in_cmos);
+}
+
+static void cmos_update_cse_sync_status(void)
+{
+	if (!CONFIG(VBOOT) || !vboot_is_gbb_flag_set(VB2_GBB_FLAG_FORCE_CSE_SYNC))
+		return;
+
+	/*
+	 * If the pertinent GBB flag is set, the Enforce CSE sync sequence proceeds as follows:
+	 *	1) Request forced sync (set CSE_FORCED_SYNC_REQUEST):
+	 *		CSE_FORCED_SYNC_REQUEST is set during the "CSE sync status check" only if CSE
+	 *		sync has not yet been performed.
+	 *		It is possible to have duplicate CSE status checks, for example, if eSOL tries
+	 *		to make an early decision to display a screen for the CSE update, or if the
+	 *		device switches from an RW partition to RO before sync. These duplicate
+	 *		requests will set the request flag again, effectively will not alter the state
+	 *		machines.
+	 *	2) Sync is performed (set CSE_FORCED_SYNC_PERFORMED):
+	 *		AP will set CSE_FORCED_SYNC_PERFORMED upon successful CSE sync.
+	 *	3) Reset forced sync Request (reset CSE_FORCED_SYNC_REQUEST):
+	 *		Once the CSE sync is performed and the CSE_FORCED_SYNC_PERFORMED flag is set.
+	 *		For eSOL decision, AP will request a "CSE sync status check" on the subsequent
+	 *		boot. As the CSE sync request is honoured, CSE_FORCED_SYNC_REQUEST is reset.
+	 *	4) Resert Sync performed flag (reset CSE_FORCED_SYNC_PERFORMED):
+	 *		Another "CSE sync status check" occurs during the CSE sync process itself. The
+	 *		AP then resets CSE_FORCED_SYNC_PERFORMED to signify the completion of the
+	 *		entire CSE sync cycle.
+	 *
+	 * It is important to avoid clearing both flags in step 3, as the process is not yet
+	 * finished. Doing so would cause boot loop as the AP will interpret a subsequent "CSE
+	 * sync status check" as a fresh sync request.
+*/
+
+	struct cse_specific_info cse_info_in_cmos;
+	cmos_read_fw_partition_info(&cse_info_in_cmos);
+
+	/* Reset flags if Enforced CSE sync is performed; else, request sync.*/
+	if (cse_info_in_cmos.cse_sync_status & CSE_ENFORCED_SYNC_PERFORMED) {
+		if (cse_info_in_cmos.cse_sync_status & CSE_ENFORCED_SYNC_REQUEST)
+			cse_info_in_cmos.cse_sync_status &= ~(CSE_ENFORCED_SYNC_REQUEST);
+		else
+			cse_info_in_cmos.cse_sync_status &= ~(CSE_ENFORCED_SYNC_PERFORMED);
+	} else {
+		cse_info_in_cmos.cse_sync_status |= CSE_ENFORCED_SYNC_REQUEST;
+	}
+
+	/* Update the CRC */
+	store_cse_info_crc(&cse_info_in_cmos);
+
+	/* Update CSE specific info at CMOS */
+	cmos_write_fw_partition_info(&cse_info_in_cmos);
+}
+
 static bool is_cse_sync_enforced(void)
 {
-	/*
-	 * Force test CSE firmware update scenario if below conditions are being met:
-	 *  - VB2_GBB_FLAG_FORCE_CSE_SYNC flag is set
-	 *  - CSE FW is in RO
-	 */
-	struct vb2_context *ctx = vboot_get_context();
-	if ((vb2api_gbb_get_flags(ctx) & VB2_GBB_FLAG_FORCE_CSE_SYNC) &&
-		 cse_get_current_bp() == RO) {
-		return true;
+	if (CONFIG(VBOOT) && vboot_is_gbb_flag_set(VB2_GBB_FLAG_FORCE_CSE_SYNC)) {
+
+		struct cse_specific_info cse_info_in_cmos;
+		cmos_read_fw_partition_info(&cse_info_in_cmos);
+
+		return cse_info_in_cmos.cse_sync_status & CSE_ENFORCED_SYNC_REQUEST;
 	}
 	return false;
 }
@@ -803,6 +846,9 @@ static enum cse_update_status cse_check_update_status(struct region_device *targ
 
 	ret = cse_compare_sub_part_version(&cbfs_rw_version, cse_get_rw_version());
 	if (ret == 0) {
+		/* Update the CMOS status flag enforced CSE sync */
+		cmos_update_cse_sync_status();
+
 		if (is_cse_sync_enforced()) {
 			printk(BIOS_WARNING, "Force CSE Firmware upgrade for Autotest\n");
 			return CSE_UPDATE_UPGRADE;
@@ -835,7 +881,8 @@ static enum cb_err cse_write_rw_region(const struct region_device *target_rdev,
 		return CB_ERR;
 
 	printk(BIOS_INFO, "cse_lite: CSE RW Update Successful\n");
-	elog_add_event_byte(ELOG_TYPE_FW_EARLY_SOL, ELOG_FW_EARLY_SOL_CSE_SYNC);
+	elog_add_event_byte(ELOG_TYPE_FW_CSE_SYNC, ENV_RAMSTAGE ? ELOG_FW_POST_RAM_CSE_SYNC :
+						 ELOG_FW_PRE_RAM_CSE_SYNC);
 	return CB_SUCCESS;
 }
 
@@ -868,6 +915,7 @@ static enum csme_failure_reason cse_update_rw(const void *cse_cbfs_rw, const siz
 	if (cse_write_rw_region(target_rdev, cse_cbfs_rw, cse_blob_sz) != CB_SUCCESS)
 		return CSE_LITE_SKU_FW_UPDATE_ERROR;
 
+	cmos_update_cse_sync_performed();
 	return CSE_NO_ERROR;
 }
 
@@ -1064,11 +1112,27 @@ bool is_cse_fw_update_required(void)
 	if (get_cse_ver_from_cbfs(&cbfs_rw_version) == CB_ERR)
 		return false;
 
+	/* Update the CMOS status flag enforced CSE sync */
+	cmos_update_cse_sync_status();
+
 	/* Check if CSE sync is enforced */
 	if (is_cse_sync_enforced()) {
 		return true;
 	}
 	return !!cse_compare_sub_part_version(&cbfs_rw_version, cse_get_rw_version());
+}
+
+bool is_cse_boot_to_rw(void)
+{
+	if (cse_get_bp_info() != CB_SUCCESS) {
+		printk(BIOS_ERR, "cse_lite: Failed to get CSE boot partition info\n");
+		return false;
+	}
+
+	if (cse_get_current_bp() == RW)
+		return true;
+
+	return false;
 }
 
 static uint8_t cse_fw_update(void)

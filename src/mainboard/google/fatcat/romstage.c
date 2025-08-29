@@ -3,7 +3,24 @@
 #include <baseboard/variants.h>
 #include <fsp/api.h>
 #include <soc/romstage.h>
+#include <soc/soc_chip.h>
 #include <string.h>
+
+/*
+ * Placeholder to configure GPIO early from romstage relying on the FW_CONFIG.
+ *
+ * If any platform would like to override early GPIOs, they should override from
+ * the variant directory.
+ */
+__weak void fw_config_configure_pre_mem_gpio(void)
+{
+	/* Nothing to do */
+}
+
+__weak void variant_update_soc_memory_init_params(FSPM_UPD *memupd)
+{
+	/* Nothing to do */
+}
 
 void mainboard_memory_init_params(FSPM_UPD *memupd)
 {
@@ -14,10 +31,15 @@ void mainboard_memory_init_params(FSPM_UPD *memupd)
 	struct mem_spd spd_info;
 
 	pads = variant_romstage_gpio_table(&pads_num);
-	gpio_configure_pads(pads, pads_num);
+	if (pads_num)
+		gpio_configure_pads(pads, pads_num);
+	fw_config_configure_pre_mem_gpio();
 
 	memset(&spd_info, 0, sizeof(spd_info));
 	variant_get_spd_info(&spd_info);
 
 	memcfg_init(memupd, mem_config, &spd_info, half_populated);
+
+	/* Override FSP-M UPD per board if required. */
+	variant_update_soc_memory_init_params(memupd);
 }

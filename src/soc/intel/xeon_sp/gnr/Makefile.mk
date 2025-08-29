@@ -12,7 +12,6 @@ subdirs-y += ../../../../cpu/intel/microcode
 romstage-y += romstage.c
 romstage-y += soc_util.c
 romstage-y += soc_iio.c
-romstage-y += ../dimm.c
 romstage-$(CONFIG_DISPLAY_UPD_DATA) += upd_display.c
 
 ramstage-y += chip.c
@@ -20,11 +19,14 @@ ramstage-y += cpu.c
 ramstage-y += soc_util.c
 ramstage-y += ramstage.c
 ramstage-y += soc_acpi.c
-ramstage-y += ../chip_gen6.c
+ramstage-y += ../chip_gen6.c ../lpc_gen6.c
 
 CPPFLAGS_common += -I$(src)/soc/intel/xeon_sp/gnr/include
 CPPFLAGS_common += -I$(src)/soc/intel/xeon_sp/gnr
 
 CFLAGS_common += -fshort-wchar
+
+cpu_microcode_bins += 3rdparty/intel-microcode/intel-ucode/06-ad-01
+cpu_microcode_bins += 3rdparty/intel-microcode/intel-ucode/06-af-03
 
 endif ## CONFIG_SOC_INTEL_GRANITERAPIDS

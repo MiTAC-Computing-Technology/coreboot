@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-#include <assert.h>
 #include <console/console.h>
 #include <cpu/cpu.h>
 #include <cpu/intel/common/common.h>
@@ -16,10 +15,13 @@
 #include <intelblocks/cpulib.h>
 #include <intelblocks/mp_init.h>
 #include <intelblocks/msr.h>
+#include <intelblocks/pmclib.h>
+#include <smbios.h>
 #include <soc/cpu.h>
 #include <soc/msr.h>
 #include <soc/pci_devs.h>
 #include <soc/soc_chip.h>
+#include <static.h>
 
 bool cpu_soc_is_in_untrusted_mode(void)
 {
@@ -40,6 +42,10 @@ void cpu_soc_bios_done(void)
 
 uint8_t get_supported_lpm_mask(void)
 {
+	const config_t *conf = config_of_soc();
+	if (!conf->s0ix_enable)
+		return 0;
+
 	return LPM_S0i2_0 | LPM_S0i2_1 | LPM_S0i2_2;
 }
 
@@ -138,7 +144,18 @@ void soc_core_init(struct device *cpu)
 	if (CONFIG(INTEL_TME) && is_tme_supported())
 		set_tme_core_activate();
 
-	/* TODO: Add support for DROP_CPU_FEATURE_PROGRAM_IN_FSP */
+	if (CONFIG(DROP_CPU_FEATURE_PROGRAM_IN_FSP)) {
+		/* Disable 3-strike error */
+		disable_signaling_three_strike_event();
+
+		set_aesni_lock();
+
+		/* Enable VMX */
+		set_feature_ctrl_vmx_arg(CONFIG(ENABLE_VMX) && !conf->disable_vmx);
+
+		/* Feature control lock configure */
+		set_feature_ctrl_lock();
+	}
 }
 
 static void per_cpu_smm_trigger(void)
@@ -222,4 +239,15 @@ int soc_skip_ucode_update(u32 current_patch_id, u32 new_patch_id)
 		return 1;
 
 	return 0;
+}
+
+/* Override SMBIOS type 4 processor serial numbers */
+const char *smbios_processor_serial_number(void)
+{
+	char *qdf = retrieve_soc_qdf_info_via_pmc_ipc();
+
+	if (qdf != NULL)
+		return qdf;
+	else
+		return "";
 }
